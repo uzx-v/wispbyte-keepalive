@@ -3,22 +3,34 @@ name: Wispbyte Keepalive
 on:
   schedule:
     # Every 5 days (free servers need a login at least every 14 days)
+    # 03:17 UTC = 11:17 Beijing time
     - cron: "17 3 */5 * *"
   workflow_dispatch:
+
+# Never let two keepalive runs overlap
+concurrency:
+  group: wispbyte-keepalive
+  cancel-in-progress: false
 
 jobs:
   keepalive:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write # needed by the cleanup step below
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install SeleniumBase
+
+      - name: Install dependencies
         run: |
-          pip install seleniumbase
+          pip install seleniumbase pillow
           sudo apt-get install -y xvfb
+
       - name: Login keepalive
         env:
           LOGIN_ACCOUNTS: ${{ secrets.LOGIN_ACCOUNTS }}
@@ -27,6 +39,7 @@ jobs:
           SERVER_IDS: ${{ secrets.SERVER_IDS }}
           NODE_LINK: ${{ secrets.NODE_LINK }}
         run: xvfb-run -a python login.py
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -34,3 +47,24 @@ jobs:
           name: screenshots
           path: "*.png"
           if-no-files-found: ignore
+          retention-days: 7
+
+      # Keep only the newest run (this one); delete all older run
+      # records, including their logs and artifacts.
+      - name: Clean up old workflow runs
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+        run: |
+          keep=1
+          count=0
+          gh run list --workflow="$WORKFLOW_NAME" --limit=100 \
+            --json databaseId --jq '.[].databaseId' |
+          while read -r run_id; do
+            count=$((count + 1))
+            if [ "$count" -gt "$keep" ]; then
+              echo "Deleting old run: $run_id"
+              gh run delete "$run_id" || true
+            fi
+          done
