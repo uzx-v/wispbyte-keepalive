@@ -19,13 +19,33 @@ jobs:
         run: |
           pip install playwright
           playwright install --with-deps chromium
+          sudo apt-get install -y xvfb
+      - name: Start node proxy (optional)
+        env:
+          NODE_LINK: ${{ secrets.NODE_LINK }}
+        run: |
+          python setup_proxy.py
+          if [ -f proxy.json ]; then
+            curl -fsL -o sing-box.tar.gz https://github.com/SagerNet/sing-box/releases/download/v1.14.5/sing-box-1.14.5-linux-amd64.tar.gz
+            tar -xzf sing-box.tar.gz --wildcards '*/sing-box'
+            mv sing-box-*/sing-box ./sing-box-bin
+            chmod +x sing-box-bin
+            ./sing-box-bin check -c proxy.json
+            nohup ./sing-box-bin run -c proxy.json > sing-box.log 2>&1 &
+            for i in $(seq 1 15); do
+              curl -s --socks5-hostname 127.0.0.1:1080 --max-time 5 -o /dev/null https://www.google.com && break
+              sleep 2
+            done
+            curl -s --socks5-hostname 127.0.0.1:1080 --max-time 10 https://api.ip.sb/ip || echo "proxy exit check failed"
+          fi
       - name: Login keepalive
         env:
           LOGIN_ACCOUNTS: ${{ secrets.LOGIN_ACCOUNTS }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           SERVER_IDS: ${{ secrets.SERVER_IDS }}
-        run: python login.py
+          PROXY_SERVER: ${{ secrets.NODE_LINK && 'socks5://127.0.0.1:1080' || '' }}
+        run: xvfb-run -a python login.py
       - name: Upload failure screenshots
         if: failure()
         uses: actions/upload-artifact@v4
