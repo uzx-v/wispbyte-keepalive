@@ -1,0 +1,35 @@
+name: Wispbyte Keepalive
+
+on:
+  schedule:
+    # Every 5 days (free servers need a login at least every 14 days)
+    - cron: "17 3 */5 * *"
+  workflow_dispatch:
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: Login keepalive
+        env:
+          LOGIN_ACCOUNTS: ${{ secrets.LOGIN_ACCOUNTS }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          SERVER_IDS: ${{ secrets.SERVER_IDS }}
+        run: python login.py
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-screenshots
+          path: fail-*.png
+          if-no-files-found: ignore
